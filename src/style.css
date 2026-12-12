@@ -44,3 +44,7 @@ body{margin:0;background:#f7f9fc;color:#172033;font-family:-apple-system,BlinkMa
 .sync-guide a{color:#059669;text-decoration:underline}
 .sync-guide code{padding:2px 6px;border-radius:6px;background:#8899aa20;font-size:12px}
 .sync-note{font-size:12px;color:#7c8ba1}
+.prompt-content{cursor:pointer;transition:opacity .15s}
+.prompt-content:hover{opacity:.82}
+.prompt-popover-header{display:flex;align-items:center;justify-content:space-between;gap:16px;max-width:min(560px,82vw)}
+.prompt-popover-body{min-width:min(280px,76vw);max-width:min(560px,82vw);max-height:60vh;overflow-y:auto;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.75;font-size:14px;padding-right:4px}

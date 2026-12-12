@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ConfigProvider, App, Alert, Button, Input, Select, Modal, Form, Tag, Card, Empty, Tabs, Radio, Space, theme } from 'antd';
+import { ConfigProvider, App, Alert, Button, Input, Select, Modal, Form, Tag, Card, Empty, Tabs, Radio, Space, Popover, theme } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import ToolPage from './ToolPage';
 import repoPrompts from './data/prompts.json';
@@ -236,6 +236,15 @@ function Prompts() {
     message.success('已恢复为仓库最新数据');
   };
 
+  const copyPrompt = async (content) => {
+    try {
+      await navigator.clipboard.writeText(content);
+      message.success('已复制');
+    } catch {
+      message.error('复制失败，请手动复制。');
+    }
+  };
+
   function edit(item) {
     setEditing(item);
     form.setFieldsValue(
@@ -349,17 +358,7 @@ function Prompts() {
             key={p.id}
             title={p.title}
             actions={[
-              <Button
-                type="text"
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(p.content);
-                    message.success('已复制');
-                  } catch {
-                    message.error('复制失败，请手动复制。');
-                  }
-                }}
-              >
+              <Button type="text" onClick={() => copyPrompt(p.content)}>
                 复制
               </Button>,
               <Button type="text" onClick={() => edit(p)}>
@@ -396,7 +395,23 @@ function Prompts() {
                 ))}
               </div>
             )}
-            <p className="prompt-content">{p.content}</p>
+            <Popover
+              trigger={['hover', 'click']}
+              mouseEnterDelay={0.25}
+              mouseLeaveDelay={0.2}
+              placement="top"
+              title={
+                <div className="prompt-popover-header">
+                  <span>{p.title}</span>
+                  <Button size="small" type="link" onClick={() => copyPrompt(p.content)}>
+                    复制全文
+                  </Button>
+                </div>
+              }
+              content={<div className="prompt-popover-body">{p.content}</div>}
+            >
+              <p className="prompt-content">{p.content}</p>
+            </Popover>
           </Card>
         ))}
       </div>
