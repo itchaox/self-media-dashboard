@@ -18,9 +18,6 @@ import {
   CodeOutlined,
   VideoCameraOutlined,
   PictureOutlined,
-  CloudOutlined,
-  CheckCircleOutlined,
-  SyncOutlined,
 } from '@ant-design/icons';
 
 import './style.css';
@@ -166,7 +163,11 @@ function Prompts() {
       message.info('已暂存到当前浏览器；配置 GitHub Token 后可直接同步回仓库');
       return true;
     } catch (err) {
-      message.error(err?.message || '保存失败，请稍后重试。');
+      const errMsg = err?.message || '保存失败，请稍后重试。';
+      message.error(errMsg);
+      if (!import.meta.env.DEV && /Token|权限/.test(errMsg)) {
+        openSyncSettings();
+      }
       return false;
     } finally {
       setSaving(false);
@@ -207,34 +208,6 @@ function Prompts() {
     setTokenInput('');
     setSyncModalOpen(false);
     message.success('已清除本地保存的 GitHub Token');
-  };
-
-  const pullFromGithub = async () => {
-    if (!githubToken) {
-      openSyncSettings();
-      return;
-    }
-    setSyncing(true);
-    try {
-      const remote = await fetchRemotePrompts(githubToken);
-      const next = remote.items.map(normalizePrompt);
-      if (import.meta.env.DEV) {
-        await writeLocalDevFile(next);
-      } else {
-        localStorage.removeItem(OVERRIDE_PROMPTS_KEY);
-        setHasLocalOverride(false);
-      }
-      setItems(next);
-      message.success(
-        import.meta.env.DEV
-          ? `已从 GitHub 拉取 ${next.length} 条提示词并写入 src/data/prompts.json`
-          : `已从 GitHub 拉取最新数据（共 ${next.length} 条）`
-      );
-    } catch (err) {
-      message.error(err?.message || '拉取失败，请检查网络或 Token');
-    } finally {
-      setSyncing(false);
-    }
   };
 
   const pushOverrideToGithub = async () => {
@@ -311,28 +284,9 @@ function Prompts() {
           <h1>提示词管理</h1>
           <p>按分类和标签整理常用提示词，随时查找和一键复制。</p>
         </div>
-        <Space wrap>
-          {githubToken && (
-            <Button
-              size="large"
-              icon={<SyncOutlined spin={syncing} />}
-              onClick={pullFromGithub}
-              title="从 GitHub 仓库拉取最新提示词"
-            >
-              拉取最新
-            </Button>
-          )}
-          <Button
-            size="large"
-            icon={githubToken ? <CheckCircleOutlined style={{ color: '#059669' }} /> : <CloudOutlined />}
-            onClick={openSyncSettings}
-          >
-            {githubToken ? 'GitHub 已连接' : 'GitHub 同步'}
-          </Button>
-          <Button type="primary" size="large" onClick={() => edit(null)}>
-            ＋ 新增提示词
-          </Button>
-        </Space>
+        <Button type="primary" size="large" onClick={() => edit(null)}>
+          ＋ 新增提示词
+        </Button>
       </div>
       {hasLocalOverride && (
         <Alert
