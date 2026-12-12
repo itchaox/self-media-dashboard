@@ -1,0 +1,76 @@
+import { createClient } from '@neondatabase/neon-js';
+import { BetterAuthReactAdapter } from '@neondatabase/neon-js/auth/react/adapters';
+
+const authUrl = (import.meta.env.VITE_NEON_AUTH_URL || '').trim();
+const dataApiUrl = (import.meta.env.VITE_NEON_DATA_API_URL || '').trim();
+
+export const isNeonConfigured = Boolean(authUrl && dataApiUrl);
+
+export const neonClient = isNeonConfigured
+  ? createClient({
+      auth: {
+        adapter: BetterAuthReactAdapter(),
+        url: authUrl,
+      },
+      dataApi: {
+        url: dataApiUrl,
+      },
+    })
+  : null;
+
+function assertClient() {
+  if (!neonClient) {
+    throw new Error('Neon 尚未配置，请检查 VITE_NEON_AUTH_URL 和 VITE_NEON_DATA_API_URL。');
+  }
+  return neonClient;
+}
+
+export async function listPrompts() {
+  const client = assertClient();
+  const { data, error } = await client
+    .from('prompts')
+    .select('id, title, category, content, tags, created_at, updated_at')
+    .order('created_at', { ascending: false });
+  if (error) throw new Error(error.message || '加载提示词失败');
+  return data || [];
+}
+
+export async function createPrompt(payload) {
+  const client = assertClient();
+  const { data, error } = await client
+    .from('prompts')
+    .insert({
+      title: payload.title,
+      category: payload.category,
+      content: payload.content,
+      tags: payload.tags || [],
+    })
+    .select('id, title, category, content, tags, created_at, updated_at')
+    .single();
+  if (error) throw new Error(error.message || '新增提示词失败');
+  return data;
+}
+
+export async function updatePrompt(id, payload) {
+  const client = assertClient();
+  const { data, error } = await client
+    .from('prompts')
+    .update({
+      title: payload.title,
+      category: payload.category,
+      content: payload.content,
+      tags: payload.tags || [],
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', id)
+    .select('id, title, category, content, tags, created_at, updated_at')
+    .single();
+  if (error) throw new Error(error.message || '更新提示词失败');
+  return data;
+}
+
+export async function deletePrompt(id) {
+  const client = assertClient();
+  const { error } = await client.from('prompts').delete().eq('id', id);
+  if (error) throw new Error(error.message || '删除提示词失败');
+}
