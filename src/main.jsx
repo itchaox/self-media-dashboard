@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   ConfigProvider,
@@ -9,12 +9,10 @@ import {
   Select,
   Modal,
   Form,
-  Tag,
   Card,
   Empty,
   Tabs,
   Radio,
-  Space,
   Popover,
   Spin,
   Segmented,
@@ -38,6 +36,10 @@ import {
   VideoCameraOutlined,
   PictureOutlined,
   LogoutOutlined,
+  CopyOutlined,
+  CheckOutlined,
+  EditOutlined,
+  DeleteOutlined,
 } from '@ant-design/icons';
 
 import './style.css';
@@ -145,17 +147,26 @@ function AuthCard({ onSuccess }) {
   );
 }
 
-function PromptsWorkspace({ user, onSignOut }) {
+function PromptsWorkspace({ user, onSignOut, onAccountChange }) {
   const { message, modal } = App.useApp();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [copiedId, setCopiedId] = useState(null);
   const [category, setCategory] = useState(promptCategories[0].value);
   const [query, setQuery] = useState('');
   const [tag, setTag] = useState();
   const [editing, setEditing] = useState(null);
   const [open, setOpen] = useState(false);
   const [form] = Form.useForm();
+  const copyTimerRef = useRef(null);
+
+  useEffect(() => {
+    onAccountChange({ email: user?.email || '', onSignOut });
+    return () => onAccountChange(null);
+  }, [user?.email, onSignOut, onAccountChange]);
+
+  useEffect(() => () => clearTimeout(copyTimerRef.current), []);
 
   const reloadPrompts = useCallback(async () => {
     setLoading(true);
@@ -177,9 +188,14 @@ function PromptsWorkspace({ user, onSignOut }) {
   const categoryItems = items.filter((p) => getCategory(p) === category);
   const categoryTags = [...new Set(categoryItems.flatMap((p) => p.tags || []))];
 
-  const copyPrompt = async (content) => {
+  const copyPrompt = async (content, id) => {
     try {
       await navigator.clipboard.writeText(content);
+      if (id) {
+        setCopiedId(id);
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = setTimeout(() => setCopiedId(null), 1500);
+      }
       message.success('已复制');
     } catch {
       message.error('复制失败，请手动复制。');
@@ -234,27 +250,9 @@ function PromptsWorkspace({ user, onSignOut }) {
           <h1>提示词管理</h1>
           <p>按分类和标签整理常用提示词，云端实时同步，随时查找和一键复制。</p>
         </div>
-        <Space wrap>
-          <Button
-            size="large"
-            icon={<LogoutOutlined />}
-            title={`当前账号：${user.email || ''}`}
-            onClick={() =>
-              modal.confirm({
-                title: '确定退出当前账号吗？',
-                content: user.email || '',
-                okText: '退出登录',
-                cancelText: '取消',
-                onOk: onSignOut,
-              })
-            }
-          >
-            退出
-          </Button>
-          <Button type="primary" size="large" onClick={() => edit(null)}>
-            ＋ 新增提示词
-          </Button>
-        </Space>
+        <Button type="primary" size="large" onClick={() => edit(null)}>
+          ＋ 新增提示词
+        </Button>
       </div>
       <Tabs
         className="category-tabs"
@@ -267,6 +265,7 @@ function PromptsWorkspace({ user, onSignOut }) {
       />
       <div className="filters">
         <Input.Search
+          allowClear
           placeholder="搜索标题、内容或标签"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -287,70 +286,91 @@ function PromptsWorkspace({ user, onSignOut }) {
       ) : (
         <>
           <div className="prompt-grid">
-            {filtered.map((p) => (
-              <Card
-                key={p.id}
-                title={p.title}
-                actions={[
-                  <Button type="text" onClick={() => copyPrompt(p.content)}>
-                    复制
-                  </Button>,
-                  <Button type="text" onClick={() => edit(p)}>
-                    编辑
-                  </Button>,
-                  <Button
-                    type="text"
-                    danger
-                    onClick={() =>
-                      modal.confirm({
-                        title: `确定删除“${p.title}”吗？`,
-                        okText: '删除',
-                        cancelText: '取消',
-                        onOk: async () => {
-                          try {
-                            await deletePrompt(p.id);
-                            setItems((prev) => prev.filter((i) => i.id !== p.id));
-                            message.success('已删除');
-                          } catch (err) {
-                            message.error(err?.message || '删除失败');
-                            return Promise.reject();
-                          }
-                        },
-                      })
-                    }
-                  >
-                    删除
-                  </Button>,
-                ]}
-              >
-                {(p.tags || []).length > 0 && (
-                  <div className="prompt-tags">
-                    {p.tags.map((t) => (
-                      <Tag key={t} color="green">
-                        {t}
-                      </Tag>
-                    ))}
+            {filtered.map((p) => {
+              const isCopied = copiedId === p.id;
+              return (
+                <article key={p.id} className="prompt-card">
+                  <div className="prompt-card-header">
+                    <h3 className="prompt-card-title" title={p.title}>
+                      {p.title}
+                    </h3>
+                    <span className="prompt-char-count">{p.content.length} 字</span>
                   </div>
-                )}
-                <Popover
-                  trigger={['hover', 'click']}
-                  mouseEnterDelay={0.25}
-                  mouseLeaveDelay={0.2}
-                  placement="top"
-                  title={
-                    <div className="prompt-popover-header">
-                      <span>{p.title}</span>
-                      <Button size="small" type="link" onClick={() => copyPrompt(p.content)}>
-                        复制全文
-                      </Button>
+                  <Popover
+                    trigger={['hover', 'click']}
+                    mouseEnterDelay={0.25}
+                    mouseLeaveDelay={0.2}
+                    placement="top"
+                    title={
+                      <div className="prompt-popover-header">
+                        <span>{p.title}</span>
+                        <Button size="small" type="link" onClick={() => copyPrompt(p.content, p.id)}>
+                          {isCopied ? '已复制' : '复制全文'}
+                        </Button>
+                      </div>
+                    }
+                    content={<div className="prompt-popover-body">{p.content}</div>}
+                  >
+                    <div className="prompt-card-preview">
+                      <p className="prompt-content">{p.content}</p>
                     </div>
-                  }
-                  content={<div className="prompt-popover-body">{p.content}</div>}
-                >
-                  <p className="prompt-content">{p.content}</p>
-                </Popover>
-              </Card>
-            ))}
+                  </Popover>
+                  <div className="prompt-card-footer">
+                    <div className="prompt-tags">
+                      {(p.tags || []).map((t) => (
+                        <span key={t} className="prompt-tag-pill">
+                          {t}
+                        </span>
+                      ))}
+                    </div>
+                    <div className="prompt-card-actions">
+                      <button
+                        type="button"
+                        className={`prompt-btn-copy${isCopied ? ' is-copied' : ''}`}
+                        onClick={() => copyPrompt(p.content, p.id)}
+                      >
+                        {isCopied ? <CheckOutlined /> : <CopyOutlined />}
+                        <span>{isCopied ? '已复制' : '复制'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="prompt-btn-icon"
+                        aria-label="编辑"
+                        title="编辑"
+                        onClick={() => edit(p)}
+                      >
+                        <EditOutlined />
+                      </button>
+                      <button
+                        type="button"
+                        className="prompt-btn-icon prompt-btn-danger"
+                        aria-label="删除"
+                        title="删除"
+                        onClick={() =>
+                          modal.confirm({
+                            title: `确定删除“${p.title}”吗？`,
+                            okText: '删除',
+                            cancelText: '取消',
+                            onOk: async () => {
+                              try {
+                                await deletePrompt(p.id);
+                                setItems((prev) => prev.filter((i) => i.id !== p.id));
+                                message.success('已删除');
+                              } catch (err) {
+                                message.error(err?.message || '删除失败');
+                                return Promise.reject();
+                              }
+                            },
+                          })
+                        }
+                      >
+                        <DeleteOutlined />
+                      </button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
           </div>
           {!filtered.length && (
             <Empty
@@ -437,11 +457,11 @@ function PromptsWorkspace({ user, onSignOut }) {
   );
 }
 
-function PromptsWithNeon() {
+function PromptsWithNeon({ onAccountChange }) {
   const { message } = App.useApp();
   const session = neonClient.auth.useSession();
 
-  const handleSignOut = async () => {
+  const handleSignOut = useCallback(async () => {
     try {
       await neonClient.auth.signOut();
       if (typeof session.refetch === 'function') {
@@ -451,7 +471,7 @@ function PromptsWithNeon() {
     } catch (err) {
       message.error(err?.message || '退出失败');
     }
-  };
+  }, [message, session]);
 
   if (session.isPending) {
     return (
@@ -473,10 +493,16 @@ function PromptsWithNeon() {
     );
   }
 
-  return <PromptsWorkspace user={session.data.user} onSignOut={handleSignOut} />;
+  return (
+    <PromptsWorkspace
+      user={session.data.user}
+      onSignOut={handleSignOut}
+      onAccountChange={onAccountChange}
+    />
+  );
 }
 
-function Prompts() {
+function Prompts({ onAccountChange }) {
   if (!isNeonConfigured) {
     return (
       <Alert
@@ -487,10 +513,68 @@ function Prompts() {
       />
     );
   }
-  return <PromptsWithNeon />;
+  return <PromptsWithNeon onAccountChange={onAccountChange} />;
 }
 
 const base = import.meta.env.BASE_URL;
+function AppShell({ dark, setDark }) {
+  const { modal } = App.useApp();
+  const [accountAction, setAccountAction] = useState(null);
+  const name = location.pathname.match(/\/tools\/([^/.]+)/)?.[1];
+
+  return (
+    <>
+      <header className="app-header">
+        <a href={base}>{name ? '← 返回工具台' : '阿超自媒体工具台'}</a>
+        <div className="app-header-actions">
+          {accountAction && (
+            <Button
+              aria-label="退出登录"
+              title={`当前账号：${accountAction.email || ''}（点击退出）`}
+              icon={<LogoutOutlined />}
+              onClick={() =>
+                modal.confirm({
+                  title: '确定退出当前账号吗？',
+                  content: accountAction.email || '',
+                  okText: '退出登录',
+                  cancelText: '取消',
+                  onOk: accountAction.onSignOut,
+                })
+              }
+            />
+          )}
+          <Button aria-label="切换主题" onClick={() => setDark(!dark)}>
+            {dark ? '☀' : '☾'}
+          </Button>
+        </div>
+      </header>
+      <main className="app-main">
+        {!name ? (
+          <div className="tool-grid">
+            {tools.map(([id, title, description, Icon]) => (
+              <a key={id} href={`${base}tools/${id}.html`}>
+                <Card hoverable>
+                  <div className="tool-heading">
+                    <div className={`tool-icon tool-icon-${id}`}>
+                      <Icon aria-hidden="true" />
+                    </div>
+                    <h3>{title}</h3>
+                  </div>
+                  <p>{description}</p>
+                </Card>
+              </a>
+            ))}
+          </div>
+        ) : name === 'prompt-manager' ? (
+          <Prompts onAccountChange={setAccountAction} />
+        ) : (
+          <ToolPage name={name} toggleTheme={() => setDark(!dark)} />
+        )}
+      </main>
+    </>
+  );
+}
+
 function Root() {
   const [dark, setDark] = useState(() => {
     try {
@@ -502,7 +586,6 @@ function Root() {
       return false;
     }
   });
-  const name = location.pathname.match(/\/tools\/([^/.]+)/)?.[1];
   useEffect(() => {
     document.documentElement.classList.toggle('dark', dark);
     localStorage.setItem('smd.theme', dark ? 'dark' : 'light');
@@ -520,35 +603,7 @@ function Root() {
       }}
     >
       <App>
-        <header className="app-header">
-          <a href={base}>{name ? '← 返回工具台' : '阿超自媒体工具台'}</a>
-          <Button aria-label="切换主题" onClick={() => setDark(!dark)}>
-            {dark ? '☀' : '☾'}
-          </Button>
-        </header>
-        <main className="app-main">
-          {!name ? (
-            <div className="tool-grid">
-              {tools.map(([id, title, description, Icon]) => (
-                <a key={id} href={`${base}tools/${id}.html`}>
-                  <Card hoverable>
-                    <div className="tool-heading">
-                      <div className={`tool-icon tool-icon-${id}`}>
-                        <Icon aria-hidden="true" />
-                      </div>
-                      <h3>{title}</h3>
-                    </div>
-                    <p>{description}</p>
-                  </Card>
-                </a>
-              ))}
-            </div>
-          ) : name === 'prompt-manager' ? (
-            <Prompts />
-          ) : (
-            <ToolPage name={name} toggleTheme={() => setDark(!dark)} />
-          )}
-        </main>
+        <AppShell dark={dark} setDark={setDark} />
       </App>
     </ConfigProvider>
   );
