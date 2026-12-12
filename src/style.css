@@ -24,3 +24,16 @@ body{margin:0;background:#f7f9fc;color:#172033;font-family:-apple-system,BlinkMa
 .tool-grid .tool-heading{display:flex;align-items:center;gap:16px;margin-bottom:16px}
 .tool-grid .tool-heading h3{margin:0}
 .tool-grid .tool-heading .tool-icon{flex:none;margin-bottom:0}
+
+.category-tabs{margin-bottom:20px}
+.category-tabs .ant-tabs-nav{margin-bottom:0}
+.category-tab-label{display:inline-flex;align-items:center;gap:6px}
+.category-tab-count{font-size:12px;line-height:1;padding:2px 7px;border-radius:999px;background:#8899aa22;color:#64748b}
+.dark .category-tab-count{background:#94a3b826;color:#94a3b8}
+.ant-tabs-tab-active .category-tab-count{background:#05966920;color:#059669}
+.dark .ant-tabs-tab-active .category-tab-count{background:#05966933;color:#34d399}
+.prompt-tags{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.prompt-tags .ant-tag{margin-inline-end:0}
+.category-radio-group{display:flex;flex-wrap:wrap;gap:8px}
+.category-radio-group .ant-radio-button-wrapper{border-radius:8px!important;border-inline-start-width:1px}
+.category-radio-group .ant-radio-button-wrapper::before{display:none!important}
