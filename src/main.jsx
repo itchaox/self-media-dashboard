@@ -26,6 +26,7 @@ import {
   listPrompts,
   createPrompt,
   updatePrompt,
+  togglePromptPin,
   deletePrompt,
 } from './lib/neon';
 import {
@@ -38,6 +39,8 @@ import {
   LogoutOutlined,
   CopyOutlined,
   CheckOutlined,
+  PushpinOutlined,
+  PushpinFilled,
   EditOutlined,
   DeleteOutlined,
 } from '@ant-design/icons';
@@ -62,7 +65,18 @@ const normalizePrompt = (p) => ({
   category: getCategory(p),
   content: String(p?.content || '').trim(),
   tags: [...new Set(Array.isArray(p?.tags) ? p.tags : [])],
+  pinned_at: p?.pinned_at || null,
+  created_at: p?.created_at || null,
 });
+const sortPrompts = (list) =>
+  [...list].sort((a, b) => {
+    const aPin = a.pinned_at ? Date.parse(a.pinned_at) : 0;
+    const bPin = b.pinned_at ? Date.parse(b.pinned_at) : 0;
+    if (aPin !== bPin) return bPin - aPin;
+    const aTime = a.created_at ? Date.parse(a.created_at) : 0;
+    const bTime = b.created_at ? Date.parse(b.created_at) : 0;
+    return bTime - aTime;
+  });
 
 function AuthCard({ onSuccess }) {
   const { message } = App.useApp();
@@ -172,13 +186,30 @@ function PromptsWorkspace({ user, onSignOut, onAccountChange }) {
     setLoading(true);
     try {
       const rows = await listPrompts();
-      setItems(rows.map(normalizePrompt));
+      setItems(sortPrompts(rows.map(normalizePrompt)));
     } catch (err) {
       message.error(err?.message || '加载提示词失败');
     } finally {
       setLoading(false);
     }
   }, [message]);
+
+  const handleTogglePin = async (prompt) => {
+    const nextPinned = !prompt.pinned_at;
+    const optimisticPinAt = nextPinned ? new Date().toISOString() : null;
+    const previous = items;
+    setItems((prev) =>
+      sortPrompts(prev.map((p) => (p.id === prompt.id ? { ...p, pinned_at: optimisticPinAt } : p)))
+    );
+    try {
+      const updated = normalizePrompt(await togglePromptPin(prompt.id, nextPinned));
+      setItems((prev) => sortPrompts(prev.map((p) => (p.id === prompt.id ? updated : p))));
+      message.success(nextPinned ? '已置顶' : '已取消置顶');
+    } catch (err) {
+      setItems(previous);
+      message.error(err?.message || '置顶操作失败');
+    }
+  };
 
   useEffect(() => {
     reloadPrompts();
@@ -288,10 +319,12 @@ function PromptsWorkspace({ user, onSignOut, onAccountChange }) {
           <div className="prompt-grid">
             {filtered.map((p) => {
               const isCopied = copiedId === p.id;
+              const isPinned = Boolean(p.pinned_at);
               return (
-                <article key={p.id} className="prompt-card">
+                <article key={p.id} className={`prompt-card${isPinned ? ' is-pinned' : ''}`}>
                   <div className="prompt-card-header">
                     <h3 className="prompt-card-title" title={p.title}>
+                      {isPinned && <PushpinFilled className="prompt-pin-badge" />}
                       {p.title}
                     </h3>
                     <span className="prompt-char-count">{p.content.length} 字</span>
@@ -334,6 +367,15 @@ function PromptsWorkspace({ user, onSignOut, onAccountChange }) {
                       </button>
                       <button
                         type="button"
+                        className={`prompt-btn-icon prompt-btn-pin${isPinned ? ' is-pinned' : ''}`}
+                        aria-label={isPinned ? '取消置顶' : '置顶'}
+                        title={isPinned ? '取消置顶' : '置顶'}
+                        onClick={() => handleTogglePin(p)}
+                      >
+                        {isPinned ? <PushpinFilled /> : <PushpinOutlined />}
+                      </button>
+                      <button
+                        type="button"
                         className="prompt-btn-icon"
                         aria-label="编辑"
                         title="编辑"
@@ -348,8 +390,11 @@ function PromptsWorkspace({ user, onSignOut, onAccountChange }) {
                         title="删除"
                         onClick={() =>
                           modal.confirm({
+                            centered: true,
+                            maskClosable: true,
                             title: `确定删除“${p.title}”吗？`,
                             okText: '删除',
+                            okButtonProps: { danger: true },
                             cancelText: '取消',
                             onOk: async () => {
                               try {
@@ -384,6 +429,7 @@ function PromptsWorkspace({ user, onSignOut, onAccountChange }) {
         </>
       )}
       <Modal
+        centered
         title={editing ? '编辑提示词' : '新增提示词'}
         open={open}
         onCancel={() => !saving && setOpen(false)}
@@ -401,11 +447,11 @@ function PromptsWorkspace({ user, onSignOut, onAccountChange }) {
             try {
               if (editing) {
                 const updated = normalizePrompt(await updatePrompt(editing.id, payload));
-                setItems((prev) => prev.map((p) => (p.id === editing.id ? updated : p)));
+                setItems((prev) => sortPrompts(prev.map((p) => (p.id === editing.id ? updated : p))));
                 message.success('已更新');
               } else {
                 const created = normalizePrompt(await createPrompt(payload));
-                setItems((prev) => [created, ...prev]);
+                setItems((prev) => sortPrompts([created, ...prev]));
                 message.success('已保存');
               }
               setOpen(false);
@@ -534,6 +580,8 @@ function AppShell({ dark, setDark }) {
               icon={<LogoutOutlined />}
               onClick={() =>
                 modal.confirm({
+                  centered: true,
+                  maskClosable: true,
                   title: '确定退出当前账号吗？',
                   content: accountAction.email || '',
                   okText: '退出登录',

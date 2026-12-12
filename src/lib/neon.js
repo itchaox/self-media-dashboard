@@ -25,11 +25,14 @@ function assertClient() {
   return neonClient;
 }
 
+const PROMPT_COLUMNS = 'id, title, category, content, tags, pinned_at, created_at, updated_at';
+
 export async function listPrompts() {
   const client = assertClient();
   const { data, error } = await client
     .from('prompts')
-    .select('id, title, category, content, tags, created_at, updated_at')
+    .select(PROMPT_COLUMNS)
+    .order('pinned_at', { ascending: false, nullsFirst: false })
     .order('created_at', { ascending: false });
   if (error) throw new Error(error.message || '加载提示词失败');
   return data || [];
@@ -45,7 +48,7 @@ export async function createPrompt(payload) {
       content: payload.content,
       tags: payload.tags || [],
     })
-    .select('id, title, category, content, tags, created_at, updated_at')
+    .select(PROMPT_COLUMNS)
     .single();
   if (error) throw new Error(error.message || '新增提示词失败');
   return data;
@@ -63,9 +66,24 @@ export async function updatePrompt(id, payload) {
       updated_at: new Date().toISOString(),
     })
     .eq('id', id)
-    .select('id, title, category, content, tags, created_at, updated_at')
+    .select(PROMPT_COLUMNS)
     .single();
   if (error) throw new Error(error.message || '更新提示词失败');
+  return data;
+}
+
+export async function togglePromptPin(id, pinned) {
+  const client = assertClient();
+  const { data, error } = await client
+    .from('prompts')
+    .update({
+      pinned_at: pinned ? new Date().toISOString() : null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', id)
+    .select(PROMPT_COLUMNS)
+    .single();
+  if (error) throw new Error(error.message || '置顶操作失败');
   return data;
 }
 
