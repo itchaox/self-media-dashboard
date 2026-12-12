@@ -1,8 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ConfigProvider, App, Button, Input, Select, Modal, Form, Tag, Card, Empty, Tabs, Radio, theme } from 'antd';
+import { ConfigProvider, App, Alert, Button, Input, Select, Modal, Form, Tag, Card, Empty, Tabs, Radio, Space, theme } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import ToolPage from './ToolPage';
+import repoPrompts from './data/prompts.json';
+import {
+  GITHUB_CONFIG,
+  getSavedGithubToken,
+  setSavedGithubToken,
+  fetchRemotePrompts,
+  saveRemotePrompts,
+} from './githubSync';
 import {
   CompressOutlined,
   MailOutlined,
@@ -10,9 +18,14 @@ import {
   CodeOutlined,
   VideoCameraOutlined,
   PictureOutlined,
+  CloudOutlined,
+  CheckCircleOutlined,
+  SyncOutlined,
 } from '@ant-design/icons';
 
 import './style.css';
+const LEGACY_PROMPTS_KEY = 'smd.prompts.v1';
+const OVERRIDE_PROMPTS_KEY = 'smd.prompts.override.v1';
 const read = (key, fallback) => {
   try {
     return JSON.parse(localStorage.getItem(key)) ?? fallback;
@@ -32,10 +45,32 @@ const promptCategories = [
 ];
 const categoryMap = Object.fromEntries(promptCategories.map((c) => [c.value, c]));
 const getCategory = (item) => (categoryMap[item?.category] ? item.category : promptCategories[0].value);
+const normalizePrompt = (p) => ({
+  id: p?.id || crypto.randomUUID(),
+  title: String(p?.title || '').trim(),
+  category: getCategory(p),
+  content: String(p?.content || '').trim(),
+  tags: [...new Set(Array.isArray(p?.tags) ? p.tags : [])],
+});
+const initialRepoPrompts = Array.isArray(repoPrompts) ? repoPrompts.map(normalizePrompt) : [];
 
 function Prompts() {
   const { message, modal } = App.useApp();
-  const [items, setItems] = useState(() => read('smd.prompts.v1', []));
+  const [githubToken, setGithubToken] = useState(getSavedGithubToken);
+  const [syncModalOpen, setSyncModalOpen] = useState(false);
+  const [tokenInput, setTokenInput] = useState('');
+  const [syncing, setSyncing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [hasLocalOverride, setHasLocalOverride] = useState(
+    () => !import.meta.env.DEV && Array.isArray(read(OVERRIDE_PROMPTS_KEY, null))
+  );
+  const [items, setItems] = useState(() => {
+    if (!import.meta.env.DEV) {
+      const override = read(OVERRIDE_PROMPTS_KEY, null);
+      if (Array.isArray(override)) return override.map(normalizePrompt);
+    }
+    return initialRepoPrompts;
+  });
   const [category, setCategory] = useState(promptCategories[0].value);
   const [query, setQuery] = useState('');
   const [tag, setTag] = useState();
@@ -43,19 +78,189 @@ function Prompts() {
   const [open, setOpen] = useState(false);
   const [form] = Form.useForm();
 
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      if (import.meta.env.DEV) {
+        try {
+          const res = await fetch('/__api/prompts');
+          if (!res.ok) return;
+          const fileData = await res.json();
+          const normalizedFile = Array.isArray(fileData) ? fileData.map(normalizePrompt) : [];
+          if (normalizedFile.length > 0) {
+            if (!cancelled) setItems(normalizedFile);
+            return;
+          }
+          const legacy = read(LEGACY_PROMPTS_KEY, []);
+          if (Array.isArray(legacy) && legacy.length > 0) {
+            const migrated = legacy.map(normalizePrompt);
+            const saveRes = await fetch('/__api/prompts', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(migrated),
+            });
+            if (saveRes.ok && !cancelled) {
+              setItems(migrated);
+              message.success(`已自动将本地浏览器中的 ${migrated.length} 条提示词同步到 src/data/prompts.json`);
+            }
+          }
+        } catch {
+          // Fallback to imported JSON if dev API is unavailable
+        }
+        return;
+      }
+
+      if (!githubToken || Array.isArray(read(OVERRIDE_PROMPTS_KEY, null))) return;
+      try {
+        const remote = await fetchRemotePrompts(githubToken);
+        if (!cancelled) {
+          setItems(remote.items.map(normalizePrompt));
+        }
+      } catch {
+        // Keep bundled repoPrompts if remote fetch fails (e.g. offline)
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [githubToken, message]);
+
   const allTags = [...new Set(items.flatMap((p) => p.tags || []))];
   const categoryItems = items.filter((p) => getCategory(p) === category);
   const categoryTags = [...new Set(categoryItems.flatMap((p) => p.tags || []))];
 
-  const persist = (next) => {
+  const writeLocalDevFile = async (next) => {
+    const res = await fetch('/__api/prompts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(next),
+    });
+    if (!res.ok) throw new Error('写入 src/data/prompts.json 失败');
     try {
-      localStorage.setItem('smd.prompts.v1', JSON.stringify(next));
-      setItems(next);
-      return true;
+      localStorage.setItem(LEGACY_PROMPTS_KEY, JSON.stringify(next));
     } catch {
-      message.error('保存失败，请检查浏览器存储空间。');
-      return false;
+      // Ignore localStorage quota error
     }
+  };
+
+  const persist = async (next, commitMessage) => {
+    setSaving(true);
+    try {
+      if (import.meta.env.DEV) {
+        await writeLocalDevFile(next);
+        setItems(next);
+        message.success('已保存到 src/data/prompts.json');
+        return true;
+      }
+      if (githubToken) {
+        await saveRemotePrompts(githubToken, next, commitMessage);
+        localStorage.removeItem(OVERRIDE_PROMPTS_KEY);
+        setHasLocalOverride(false);
+        setItems(next);
+        message.success('已同步提交到 GitHub 仓库');
+        return true;
+      }
+      localStorage.setItem(OVERRIDE_PROMPTS_KEY, JSON.stringify(next));
+      setHasLocalOverride(true);
+      setItems(next);
+      message.info('已暂存到当前浏览器；配置 GitHub Token 后可直接同步回仓库');
+      return true;
+    } catch (err) {
+      message.error(err?.message || '保存失败，请稍后重试。');
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openSyncSettings = () => {
+    setTokenInput(githubToken);
+    setSyncModalOpen(true);
+  };
+
+  const saveSyncSettings = async () => {
+    const cleaned = tokenInput.trim();
+    if (!cleaned) {
+      message.warning('请输入 GitHub Token');
+      return;
+    }
+    setSyncing(true);
+    try {
+      const remote = await fetchRemotePrompts(cleaned);
+      setSavedGithubToken(cleaned);
+      setGithubToken(cleaned);
+      if (!import.meta.env.DEV && !hasLocalOverride) {
+        setItems(remote.items.map(normalizePrompt));
+      }
+      setSyncModalOpen(false);
+      message.success('GitHub 同步连接成功');
+    } catch (err) {
+      message.error(err?.message || '连接失败，请检查 Token 权限');
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const clearSyncToken = () => {
+    setSavedGithubToken('');
+    setGithubToken('');
+    setTokenInput('');
+    setSyncModalOpen(false);
+    message.success('已清除本地保存的 GitHub Token');
+  };
+
+  const pullFromGithub = async () => {
+    if (!githubToken) {
+      openSyncSettings();
+      return;
+    }
+    setSyncing(true);
+    try {
+      const remote = await fetchRemotePrompts(githubToken);
+      const next = remote.items.map(normalizePrompt);
+      if (import.meta.env.DEV) {
+        await writeLocalDevFile(next);
+      } else {
+        localStorage.removeItem(OVERRIDE_PROMPTS_KEY);
+        setHasLocalOverride(false);
+      }
+      setItems(next);
+      message.success(
+        import.meta.env.DEV
+          ? `已从 GitHub 拉取 ${next.length} 条提示词并写入 src/data/prompts.json`
+          : `已从 GitHub 拉取最新数据（共 ${next.length} 条）`
+      );
+    } catch (err) {
+      message.error(err?.message || '拉取失败，请检查网络或 Token');
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const pushOverrideToGithub = async () => {
+    if (!githubToken) {
+      openSyncSettings();
+      return;
+    }
+    await persist(items, 'chore(prompts): 同步本地暂存提示词到仓库');
+  };
+
+  const exportJson = () => {
+    const blob = new Blob([`${JSON.stringify(items, null, 2)}\n`], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'prompts.json';
+    a.click();
+    URL.revokeObjectURL(url);
+    message.success('已导出 prompts.json');
+  };
+
+  const resetToRepo = () => {
+    localStorage.removeItem(OVERRIDE_PROMPTS_KEY);
+    setHasLocalOverride(false);
+    setItems(initialRepoPrompts);
+    message.success('已恢复为仓库最新数据');
   };
 
   function edit(item) {
@@ -106,10 +311,60 @@ function Prompts() {
           <h1>提示词管理</h1>
           <p>按分类和标签整理常用提示词，随时查找和一键复制。</p>
         </div>
-        <Button type="primary" size="large" onClick={() => edit(null)}>
-          ＋ 新增提示词
-        </Button>
+        <Space wrap>
+          {githubToken && (
+            <Button
+              size="large"
+              icon={<SyncOutlined spin={syncing} />}
+              onClick={pullFromGithub}
+              title="从 GitHub 仓库拉取最新提示词"
+            >
+              拉取最新
+            </Button>
+          )}
+          <Button
+            size="large"
+            icon={githubToken ? <CheckCircleOutlined style={{ color: '#059669' }} /> : <CloudOutlined />}
+            onClick={openSyncSettings}
+          >
+            {githubToken ? 'GitHub 已连接' : 'GitHub 同步'}
+          </Button>
+          <Button type="primary" size="large" onClick={() => edit(null)}>
+            ＋ 新增提示词
+          </Button>
+        </Space>
       </div>
+      {hasLocalOverride && (
+        <Alert
+          style={{ marginBottom: 16 }}
+          type="info"
+          showIcon
+          message={
+            githubToken
+              ? '检测到当前浏览器有未同步的暂存修改，可一键推送到 GitHub 仓库或恢复仓库数据。'
+              : '当前修改仅暂存在本浏览器；配置 GitHub Token 后即可直接写回仓库实现双向同步。'
+          }
+          action={
+            <Space wrap>
+              {githubToken ? (
+                <Button size="small" type="primary" loading={saving} onClick={pushOverrideToGithub}>
+                  推送到 GitHub
+                </Button>
+              ) : (
+                <Button size="small" type="primary" onClick={openSyncSettings}>
+                  配置 GitHub 同步
+                </Button>
+              )}
+              <Button size="small" onClick={exportJson}>
+                导出 JSON
+              </Button>
+              <Button size="small" onClick={resetToRepo}>
+                恢复仓库数据
+              </Button>
+            </Space>
+          }
+        />
+      )}
       <Tabs
         className="category-tabs"
         activeKey={category}
@@ -164,8 +419,12 @@ function Prompts() {
                     title: `确定删除“${p.title}”吗？`,
                     okText: '删除',
                     cancelText: '取消',
-                    onOk: () => {
-                      if (!persist(items.filter((i) => i.id !== p.id))) return Promise.reject();
+                    onOk: async () => {
+                      const ok = await persist(
+                        items.filter((i) => i.id !== p.id),
+                        `chore(prompts): 删除提示词「${p.title}」`
+                      );
+                      if (!ok) return Promise.reject();
                     },
                   })
                 }
@@ -199,24 +458,28 @@ function Prompts() {
       <Modal
         title={editing ? '编辑提示词' : '新增提示词'}
         open={open}
-        onCancel={() => setOpen(false)}
+        onCancel={() => !saving && setOpen(false)}
         onOk={() => form.submit()}
+        confirmLoading={saving}
         okText="保存"
         cancelText="取消"
       >
         <Form
           form={form}
           layout="vertical"
-          onFinish={(values) => {
-            const item = {
+          onFinish={async (values) => {
+            const item = normalizePrompt({
               ...values,
-              title: values.title.trim(),
-              category: values.category,
-              content: values.content.trim(),
-              tags: [...new Set(values.tags || [])],
               id: editing?.id || crypto.randomUUID(),
-            };
-            if (persist(editing ? items.map((p) => (p.id === editing.id ? item : p)) : [item, ...items])) {
+            });
+            const next = editing
+              ? items.map((p) => (p.id === editing.id ? item : p))
+              : [item, ...items];
+            const commitMsg = editing
+              ? `chore(prompts): 更新提示词「${item.title}」`
+              : `feat(prompts): 新增提示词「${item.title}」`;
+            const ok = await persist(next, commitMsg);
+            if (ok) {
               setOpen(false);
             }
           }}
@@ -257,6 +520,65 @@ function Prompts() {
             />
           </Form.Item>
         </Form>
+      </Modal>
+      <Modal
+        title="GitHub 双向同步设置"
+        open={syncModalOpen}
+        onCancel={() => !syncing && setSyncModalOpen(false)}
+        footer={
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div>
+              {githubToken && (
+                <Button danger onClick={clearSyncToken} disabled={syncing}>
+                  清除 Token
+                </Button>
+              )}
+            </div>
+            <Space>
+              <Button onClick={() => setSyncModalOpen(false)} disabled={syncing}>
+                取消
+              </Button>
+              <Button type="primary" loading={syncing} onClick={saveSyncSettings}>
+                保存并测试连接
+              </Button>
+            </Space>
+          </div>
+        }
+      >
+        <div className="sync-guide">
+          <p>
+            同步目标：<code>{GITHUB_CONFIG.owner}/{GITHUB_CONFIG.repo}</code>（<code>{GITHUB_CONFIG.branch}</code> 分支的 <code>{GITHUB_CONFIG.path}</code>）
+          </p>
+          <ol>
+            <li>
+              打开{' '}
+              <a
+                href="https://github.com/settings/personal-access-tokens/new"
+                target="_blank"
+                rel="noreferrer"
+              >
+                GitHub Fine-grained Token 创建页
+              </a>
+            </li>
+            <li>
+              <strong>Repository access</strong> 选择 <strong>Only select repositories</strong> →{' '}
+              <code>{GITHUB_CONFIG.repo}</code>
+            </li>
+            <li>
+              <strong>Repository permissions</strong> 找到 <strong>Contents</strong>，改为{' '}
+              <strong>Read and write</strong> 后生成并粘贴到下方
+            </li>
+          </ol>
+          <Input.Password
+            value={tokenInput}
+            onChange={(e) => setTokenInput(e.target.value)}
+            placeholder="粘贴 github_pat_... Token"
+            autoComplete="off"
+          />
+          <p className="sync-note">
+            Token 仅保存在当前浏览器的 localStorage 中，不会提交到代码仓库。
+          </p>
+        </div>
       </Modal>
     </>
   );
