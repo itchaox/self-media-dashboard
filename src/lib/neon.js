@@ -92,3 +92,48 @@ export async function deletePrompt(id) {
   const { error } = await client.from('prompts').delete().eq('id', id);
   if (error) throw new Error(error.message || '删除提示词失败');
 }
+
+const NOTE_COLUMNS = 'id, slug, title, content, updated_at';
+
+export async function getWorkspaceNote(slug) {
+  const client = assertClient();
+  const { data, error } = await client
+    .from('workspace_notes')
+    .select(NOTE_COLUMNS)
+    .eq('slug', slug)
+    .maybeSingle();
+  if (error) throw new Error(error.message || '加载模板失败');
+  return data || null;
+}
+
+export async function saveWorkspaceNote(slug, payload) {
+  const client = assertClient();
+  const existing = await getWorkspaceNote(slug);
+  const now = new Date().toISOString();
+  if (existing?.id) {
+    const { data, error } = await client
+      .from('workspace_notes')
+      .update({
+        title: payload.title,
+        content: payload.content,
+        updated_at: now,
+      })
+      .eq('id', existing.id)
+      .select(NOTE_COLUMNS)
+      .single();
+    if (error) throw new Error(error.message || '保存模板失败');
+    return data;
+  }
+  const { data, error } = await client
+    .from('workspace_notes')
+    .insert({
+      slug,
+      title: payload.title,
+      content: payload.content,
+      updated_at: now,
+    })
+    .select(NOTE_COLUMNS)
+    .single();
+  if (error) throw new Error(error.message || '保存模板失败');
+  return data;
+}

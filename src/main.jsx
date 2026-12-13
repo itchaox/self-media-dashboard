@@ -14,6 +14,7 @@ import {
   Tabs,
   Radio,
   Popover,
+  Drawer,
   Spin,
   Segmented,
   theme,
@@ -28,6 +29,8 @@ import {
   updatePrompt,
   togglePromptPin,
   deletePrompt,
+  getWorkspaceNote,
+  saveWorkspaceNote,
 } from './lib/neon';
 import {
   CompressOutlined,
@@ -42,6 +45,8 @@ import {
   PushpinOutlined,
   PushpinFilled,
   BulbOutlined,
+  FileTextOutlined,
+  RightOutlined,
   EditOutlined,
   DeleteOutlined,
 } from '@ant-design/icons';
@@ -162,12 +167,288 @@ function AuthCard({ onSuccess }) {
   );
 }
 
+const REVIEW_VERSIONS = [
+  {
+    key: 'simple',
+    slug: 'model-review-flow',
+    label: '简洁版流程',
+    defaultNote: {
+      title: '模型测评简洁流程',
+      content: `## 一、开场兴奋
+- 先甩 3 秒最炸裂的实测成品画面，顺势夸一波“终于来了”“确实强”，一句话交代这期测什么。
+
+## 二、榜单与官方信息
+- 直接截官方图，快速过一遍核心榜单排名、比上代提升了多少，再挑 1-2 个官方主打卖点带过。
+
+## 三、实测演示（核心）
+- 用固定提示词跑前端 / 3D / 游戏 / 网页等视觉任务，边放结果边自然点评。
+
+## 四、主观评价
+- 报一下这次大概消耗了多少 token（或成本），说下真实感受、值不值得用，顺便提 1-2 个明显的优点或短板。
+
+## 五、结尾
+- 一句话总结 + 感谢观看 + 求点赞关注（顺口带一句“评论区聊聊”）。`,
+    },
+  },
+  {
+    key: 'detailed',
+    slug: 'model-review-flow-detailed',
+    label: '详细版（含口播模板）',
+    defaultNote: {
+      title: '模型测评详细流程与口播模板',
+      content: `## 一、开场兴奋（0:00 - 0:20）
+- 画面：先甩 3 秒最炸裂的实测成品动效 / 3D 场景，紧接着切口播或模型发布页。
+- 口播模板：“【模型名】终于发布了！我第一时间拿我自己的前端硬核题库测了一遍，先看这个一次直出的效果——确实有点东西。今天不讲虚的，直接实测它到底强在哪。”
+
+## 二、榜单与官方信息（0:20 - 0:50）
+- 画面：官方基准测试图 + 价格/上下文对比卡片（快速圈重点）。
+- 口播模板：“官方这次主打的是【卖点 1】和【卖点 2】，看榜单在【榜单名】上已经追平/超过【竞品】。不过榜单归榜单，我们直接进实测，看它写前端到底稳不稳。”
+
+## 三、实测演示（核心环节）
+- 固定变量：同一套提示词、零手动改代码、One-shot 直出，依次展示 3~4 个由浅入深的案例：
+  1. 经典基准题（如 2D SVG / 轻量交互：看审美观和代码整洁度）
+  2. 3D 场景 / Three.js（看空间结构、物理细节、光影与镜头感）
+  3. 复杂单页应用（如音乐合成器 / 模拟器：看多系统联动与 Web Audio）
+- 口播点评句式：“注意看这个细节——【具体亮点】明显比上一代稳多了；不过这里还是有点小翻车，【具体瑕疵】。”
+
+## 四、主观评价与成本复盘
+- 画面：展示本次实测的 Token 消耗 / 费用截图 + 优缺点清单。
+- 口播模板：“这一整轮测下来大概花了【X】万 token，折合【X】块钱。客观说，它最大的优点是【优点】，短板在【短板】。如果你平时主要用来【适用场景】，非常值得切过去试试。”
+
+## 五、结尾互动
+- 口播模板：“以上就是【模型名】的真实前端实测。你觉得这波进步大吗？下一期想看我拿它测什么好玩的提示词，欢迎打在评论区。觉得有帮助记得点赞关注，我们下期见！”`,
+    },
+  },
+];
+const REVIEW_VERSION_MAP = Object.fromEntries(REVIEW_VERSIONS.map((v) => [v.key, v]));
+
+function renderReviewBlocks(text) {
+  const sections = [];
+  let current = { heading: '', lines: [] };
+  for (const rawLine of String(text || '').split('\n')) {
+    const line = rawLine.trimEnd();
+    if (line.startsWith('## ')) {
+      if (current.heading || current.lines.length) sections.push(current);
+      current = { heading: line.slice(3).trim(), lines: [] };
+    } else if (line.trim()) {
+      current.lines.push(line);
+    }
+  }
+  if (current.heading || current.lines.length) sections.push(current);
+  return sections;
+}
+
+function ReviewFlowDrawer({ open, onClose }) {
+  const { message } = App.useApp();
+  const [activeKey, setActiveKey] = useState('simple');
+  const [notes, setNotes] = useState(() => ({
+    simple: REVIEW_VERSION_MAP.simple.defaultNote,
+    detailed: REVIEW_VERSION_MAP.detailed.defaultNote,
+  }));
+  const [loading, setLoading] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [draftTitle, setDraftTitle] = useState('');
+  const [draftContent, setDraftContent] = useState('');
+  const copyTimerRef = useRef(null);
+
+  useEffect(() => () => clearTimeout(copyTimerRef.current), []);
+
+  useEffect(() => {
+    if (!open || loaded) return;
+    let cancelled = false;
+    setLoading(true);
+    (async () => {
+      try {
+        const [simpleRemote, detailedRemote] = await Promise.all([
+          getWorkspaceNote(REVIEW_VERSION_MAP.simple.slug),
+          getWorkspaceNote(REVIEW_VERSION_MAP.detailed.slug),
+        ]);
+        if (!cancelled) {
+          setNotes({
+            simple: simpleRemote
+              ? { title: simpleRemote.title, content: simpleRemote.content }
+              : REVIEW_VERSION_MAP.simple.defaultNote,
+            detailed: detailedRemote
+              ? { title: detailedRemote.title, content: detailedRemote.content }
+              : REVIEW_VERSION_MAP.detailed.defaultNote,
+          });
+        }
+      } catch (err) {
+        if (!cancelled) {
+          message.error(err?.message || '加载测评流程失败，已显示默认模板');
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+          setLoaded(true);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open, loaded, message]);
+
+  const currentVersion = REVIEW_VERSION_MAP[activeKey];
+  const note = notes[activeKey];
+
+  const handleSwitchVersion = (nextKey) => {
+    if (saving || nextKey === activeKey) return;
+    setEditing(false);
+    setCopied(false);
+    setActiveKey(nextKey);
+  };
+
+  const startEdit = () => {
+    setDraftTitle(note.title);
+    setDraftContent(note.content);
+    setEditing(true);
+  };
+
+  const handleSave = async () => {
+    const title = draftTitle.trim() || currentVersion.defaultNote.title;
+    const content = draftContent.trim();
+    if (!content) {
+      message.warning('请输入测评流程或口播文案内容');
+      return;
+    }
+    setSaving(true);
+    try {
+      const saved = await saveWorkspaceNote(currentVersion.slug, { title, content });
+      setNotes((prev) => ({
+        ...prev,
+        [activeKey]: { title: saved.title, content: saved.content },
+      }));
+      setEditing(false);
+      message.success(`「${currentVersion.label}」已保存到云端`);
+    } catch (err) {
+      message.error(err?.message || '保存失败，请稍后重试');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(`${note.title}\n\n${note.content}`);
+      setCopied(true);
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopied(false), 1500);
+      message.success('已复制当前版本全文');
+    } catch {
+      message.error('复制失败，请手动复制');
+    }
+  };
+
+  const sections = renderReviewBlocks(note.content);
+
+  return (
+    <Drawer
+      title={editing ? `编辑：${currentVersion.label}` : note.title}
+      placement="right"
+      open={open}
+      onClose={() => {
+        if (saving) return;
+        setEditing(false);
+        onClose();
+      }}
+      maskClosable={!saving}
+      size="large"
+      extra={
+        editing ? (
+          <div className="drawer-actions">
+            <Button onClick={() => setEditing(false)} disabled={saving}>
+              取消
+            </Button>
+            <Button type="primary" loading={saving} onClick={handleSave}>
+              保存
+            </Button>
+          </div>
+        ) : (
+          <div className="drawer-actions">
+            <Button icon={copied ? <CheckOutlined /> : <CopyOutlined />} onClick={handleCopy}>
+              {copied ? '已复制' : '复制全文'}
+            </Button>
+            <Button type="primary" icon={<EditOutlined />} onClick={startEdit}>
+              编辑
+            </Button>
+          </div>
+        )
+      }
+    >
+      <div className="review-version-bar">
+        <Segmented
+          block
+          size="large"
+          value={activeKey}
+          disabled={saving}
+          onChange={handleSwitchVersion}
+          options={REVIEW_VERSIONS.map((v) => ({ label: v.label, value: v.key }))}
+        />
+      </div>
+      {loading ? (
+        <div className="loading-shell">
+          <Spin />
+        </div>
+      ) : editing ? (
+        <div className="review-editor">
+          <div>
+            <label className="review-field-label">模板标题</label>
+            <Input
+              value={draftTitle}
+              onChange={(e) => setDraftTitle(e.target.value)}
+              maxLength={80}
+              placeholder={currentVersion.defaultNote.title}
+            />
+          </div>
+          <div>
+            <label className="review-field-label">流程与文案内容（用 ## 开头可自动分段成卡片）</label>
+            <Input.TextArea
+              value={draftContent}
+              onChange={(e) => setDraftContent(e.target.value)}
+              rows={20}
+              placeholder="按步骤写下你的测评流程、录屏重点或口播框架..."
+            />
+          </div>
+        </div>
+      ) : (
+        <div className="review-sections">
+          {sections.map((sec, idx) => (
+            <section key={`${activeKey}-${sec.heading}-${idx}`} className="review-section-card">
+              {sec.heading && <h4 className="review-section-title">{sec.heading}</h4>}
+              <div className="review-section-body">
+                {sec.lines.map((line, lineIdx) => {
+                  const trimmed = line.trim();
+                  const isSubItem = /^\s{2,}/.test(line);
+                  const isBullet = /^[-*•]\s+/.test(trimmed);
+                  return (
+                    <p
+                      key={lineIdx}
+                      className={`review-line${isSubItem ? ' is-sub' : ''}${isBullet ? ' is-bullet' : ''}`}
+                    >
+                      {isBullet ? trimmed.replace(/^[-*•]\s+/, '') : trimmed}
+                    </p>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
+    </Drawer>
+  );
+}
+
 function PromptsWorkspace({ user, onSignOut, onAccountChange }) {
   const { message, modal } = App.useApp();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [copiedId, setCopiedId] = useState(null);
+  const [reviewDrawerOpen, setReviewDrawerOpen] = useState(false);
   const [category, setCategory] = useState(promptCategories[0].value);
   const [query, setQuery] = useState('');
   const [tag, setTag] = useState();
@@ -286,14 +567,30 @@ function PromptsWorkspace({ user, onSignOut, onAccountChange }) {
           ＋ 新增提示词
         </Button>
       </div>
-      <div className="prompt-motto">
-        <div className="prompt-motto-badge" aria-hidden="true">
-          <BulbOutlined />
+      <div className="motto-row">
+        <div className="prompt-motto">
+          <div className="prompt-motto-badge" aria-hidden="true">
+            <BulbOutlined />
+          </div>
+          <div className="prompt-motto-text">
+            <p>只测前端，是目前最直观、可对比且能反映模型真实进步的方式。</p>
+            <p className="prompt-motto-emphasis">在视频里面呈现是非常有冲击力的。</p>
+          </div>
         </div>
-        <div className="prompt-motto-text">
-          <p>只测前端，是目前最直观、可对比且能反映模型真实进步的方式。</p>
-          <p className="prompt-motto-emphasis">在视频里面呈现是非常有冲击力的。</p>
-        </div>
+        <button
+          type="button"
+          className="review-flow-trigger"
+          onClick={() => setReviewDrawerOpen(true)}
+        >
+          <span className="review-flow-icon" aria-hidden="true">
+            <FileTextOutlined />
+          </span>
+          <span className="review-flow-copy">
+            <strong>测评流程模板</strong>
+            <span>查看或编辑视频 SOP 与口播框架</span>
+          </span>
+          <RightOutlined className="review-flow-arrow" aria-hidden="true" />
+        </button>
       </div>
       <Tabs
         className="category-tabs"
@@ -509,6 +806,7 @@ function PromptsWorkspace({ user, onSignOut, onAccountChange }) {
           </Form.Item>
         </Form>
       </Modal>
+      <ReviewFlowDrawer open={reviewDrawerOpen} onClose={() => setReviewDrawerOpen(false)} />
     </>
   );
 }
