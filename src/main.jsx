@@ -41,6 +41,7 @@ import {
   CheckOutlined,
   PushpinOutlined,
   PushpinFilled,
+  BulbOutlined,
   EditOutlined,
   DeleteOutlined,
 } from '@ant-design/icons';
@@ -284,6 +285,15 @@ function PromptsWorkspace({ user, onSignOut, onAccountChange }) {
         <Button type="primary" size="large" onClick={() => edit(null)}>
           ＋ 新增提示词
         </Button>
+      </div>
+      <div className="prompt-motto">
+        <div className="prompt-motto-badge" aria-hidden="true">
+          <BulbOutlined />
+        </div>
+        <div className="prompt-motto-text">
+          <p>只测前端，是目前最直观、可对比且能反映模型真实进步的方式。</p>
+          <p className="prompt-motto-emphasis">在视频里面呈现是非常有冲击力的。</p>
+        </div>
       </div>
       <Tabs
         className="category-tabs"
