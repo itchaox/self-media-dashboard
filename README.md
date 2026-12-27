@@ -7,6 +7,12 @@ React + Ant Design + Vite，包含空行去除器、商单自荐邮件模板和�
 使用 Node.js 22.12 或更高版本。执行 `npm install`，然后 `npm run dev`。
 访问 http://localhost:8765；修改文件自动更新。
 
+## 提示词管理
+
+使用 Google 账号通过 Neon Auth 登录。已有有效会话时会自动读取云端提示词和测评模板。请选择与原账号相同的 Google 邮箱。首次关联若提示需要验证旧邮箱，按页面指引完成验证即可。页面不提供独立的注册或密码登录。
+
+按 `.env.example` 配置 `VITE_NEON_AUTH_URL` 和 `VITE_NEON_DATA_API_URL`。在 Neon 项目对应分支的 Better Auth 设置中启用 Google，并将开发及部署来源加入受信任域名。应用通过 `import.meta.env.BASE_URL` 返回提示词管理页。正式发布时按 [Neon 的 Google OAuth 配置说明](https://neon.com/docs/auth/guides/setup-oauth) 在 Neon 后台配置自己的 Google OAuth 客户端，密钥不要放进前端或仓库。
+
 ## 构建
 
 执行 `npm run build`，产物位于 `dist/`。`npm run preview` 可预览构建结果。请通过服务器访问，不再支持双击源 HTML。
@@ -19,4 +25,4 @@ React + Ant Design + Vite，包含空行去除器、商单自荐邮件模板和�
 - `src/optimize.js`：保留原有 Markdown 算法。
 - `src/style.css`：共享样式，Tailwind 在本地构建。
 
-原 `tools/*.html` 地址和存储键保持不变：`smd.prompts.v1`、`smd.emailTemplates.v2`、`smd.theme`。使用相同浏览器和地址即可读取已有数据。
+原 `tools/*.html` 地址保持不变。邮件模板和主题沿用浏览器存储，提示词和测评模板统一从 Neon 读取。

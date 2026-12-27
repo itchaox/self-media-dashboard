@@ -21,6 +21,7 @@ import {
 } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import ToolPage from './ToolPage';
+import GoogleSignIn from './GoogleSignIn';
 import {
   isNeonConfigured,
   neonClient,
@@ -83,89 +84,6 @@ const sortPrompts = (list) =>
     const bTime = b.created_at ? Date.parse(b.created_at) : 0;
     return bTime - aTime;
   });
-
-function AuthCard({ onSuccess }) {
-  const { message } = App.useApp();
-  const [mode, setMode] = useState('signin');
-  const [submitting, setSubmitting] = useState(false);
-  const [form] = Form.useForm();
-
-  const onFinish = async (values) => {
-    const email = values.email.trim();
-    const password = values.password;
-    setSubmitting(true);
-    try {
-      const result =
-        mode === 'signin'
-          ? await neonClient.auth.signIn.email({ email, password })
-          : await neonClient.auth.signUp.email({
-              email,
-              password,
-              name: email.split('@')[0] || 'User',
-            });
-      if (result?.error) {
-        message.error(result.error.message || (mode === 'signin' ? '登录失败，请检查账号密码' : '注册失败'));
-        return;
-      }
-      message.success(mode === 'signin' ? '登录成功' : '注册并登录成功');
-      await onSuccess();
-    } catch (err) {
-      message.error(err?.message || '操作失败，请稍后重试');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <div className="auth-shell">
-      <Card className="auth-card">
-        <div className="auth-header">
-          <h1>提示词管理</h1>
-          <p>登录你的 Neon 账号，本地与线上实时同步提示词。</p>
-        </div>
-        <Segmented
-          block
-          value={mode}
-          onChange={setMode}
-          options={[
-            { label: '登录', value: 'signin' },
-            { label: '首次注册', value: 'signup' },
-          ]}
-          style={{ marginBottom: 20 }}
-        />
-        <Form form={form} layout="vertical" onFinish={onFinish}>
-          <Form.Item
-            label="邮箱"
-            name="email"
-            rules={[
-              { required: true, message: '请输入邮箱' },
-              { type: 'email', message: '请输入有效的邮箱格式' },
-            ]}
-          >
-            <Input size="large" placeholder="请输入邮箱" autoComplete="email" />
-          </Form.Item>
-          <Form.Item
-            label="密码"
-            name="password"
-            rules={[
-              { required: true, message: '请输入密码' },
-              { min: 8, message: '密码至少需要 8 位字符' },
-            ]}
-          >
-            <Input.Password
-              size="large"
-              placeholder={mode === 'signup' ? '设置至少 8 位密码' : '请输入密码'}
-              autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-            />
-          </Form.Item>
-          <Button type="primary" htmlType="submit" size="large" block loading={submitting}>
-            {mode === 'signin' ? '登录' : '注册并登录'}
-          </Button>
-        </Form>
-      </Card>
-    </div>
-  );
-}
 
 const REVIEW_VERSIONS = [
   {
@@ -445,6 +363,7 @@ function ReviewFlowDrawer({ open, onClose }) {
 function PromptsWorkspace({ user, onSignOut, onAccountChange }) {
   const { message, modal } = App.useApp();
   const [items, setItems] = useState([]);
+  const [loadError, setLoadError] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [copiedId, setCopiedId] = useState(null);
@@ -466,15 +385,16 @@ function PromptsWorkspace({ user, onSignOut, onAccountChange }) {
 
   const reloadPrompts = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const rows = await listPrompts();
       setItems(sortPrompts(rows.map(normalizePrompt)));
     } catch (err) {
-      message.error(err?.message || '加载提示词失败');
+      setLoadError(err?.message || '加载提示词失败');
     } finally {
       setLoading(false);
     }
-  }, [message]);
+  }, []);
 
   const handleTogglePin = async (prompt) => {
     const nextPinned = !prompt.pinned_at;
@@ -561,7 +481,7 @@ function PromptsWorkspace({ user, onSignOut, onAccountChange }) {
       <div className="page-title">
         <div>
           <h1>提示词管理</h1>
-          <p>按分类和标签整理常用提示词，云端实时同步，随时查找和一键复制。</p>
+          <p>已登录 {user.email}，提示词和测评模板保存在云端。</p>
         </div>
         <Button type="primary" size="large" onClick={() => edit(null)}>
           ＋ 新增提示词
@@ -621,6 +541,14 @@ function PromptsWorkspace({ user, onSignOut, onAccountChange }) {
         <div className="loading-shell">
           <Spin size="large" />
         </div>
+      ) : loadError ? (
+        <Alert
+          type="error"
+          showIcon
+          title="云端提示词加载失败"
+          description={loadError}
+          action={<Button onClick={reloadPrompts}>重试</Button>}
+        />
       ) : (
         <>
           <div className="prompt-grid">
@@ -813,21 +741,25 @@ function PromptsWorkspace({ user, onSignOut, onAccountChange }) {
 
 function PromptsWithNeon({ onAccountChange }) {
   const { message } = App.useApp();
-  const session = neonClient.auth.useSession();
+  const { data, isPending, refetch, error } = neonClient.auth.useSession();
+  const [checking, setChecking] = useState(true);
+
+  useEffect(() => {
+    if (!isPending) setChecking(false);
+  }, [isPending]);
 
   const handleSignOut = useCallback(async () => {
     try {
-      await neonClient.auth.signOut();
-      if (typeof session.refetch === 'function') {
-        await session.refetch();
-      }
+      const result = await neonClient.auth.signOut();
+      if (result.error) throw result.error;
+      await refetch();
       message.success('已退出登录');
     } catch (err) {
       message.error(err?.message || '退出失败');
     }
-  }, [message, session]);
+  }, [message, refetch]);
 
-  if (session.isPending) {
+  if (checking && isPending) {
     return (
       <div className="loading-shell">
         <Spin size="large" />
@@ -835,21 +767,14 @@ function PromptsWithNeon({ onAccountChange }) {
     );
   }
 
-  if (!session.data?.user) {
-    return (
-      <AuthCard
-        onSuccess={async () => {
-          if (typeof session.refetch === 'function') {
-            await session.refetch();
-          }
-        }}
-      />
-    );
+  if (!data?.user) {
+    return <GoogleSignIn sessionError={error} onVerified={refetch} />;
   }
 
   return (
     <PromptsWorkspace
-      user={session.data.user}
+      key={data.user.id}
+      user={data.user}
       onSignOut={handleSignOut}
       onAccountChange={onAccountChange}
     />
@@ -862,7 +787,7 @@ function Prompts({ onAccountChange }) {
       <Alert
         type="warning"
         showIcon
-        message="尚未配置 Neon 连接地址"
+        title="尚未配置 Neon 连接地址"
         description="请在本地 .env 或 GitHub Actions Variables 中配置 VITE_NEON_AUTH_URL 和 VITE_NEON_DATA_API_URL。"
       />
     );
