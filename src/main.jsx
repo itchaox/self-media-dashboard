@@ -21,6 +21,7 @@ import {
 } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import ToolPage from './ToolPage';
+import WordCounter from './WordCounter';
 import GoogleSignIn from './GoogleSignIn';
 import {
   isNeonConfigured,
@@ -37,6 +38,7 @@ import {
   CompressOutlined,
   MailOutlined,
   SnippetsOutlined,
+  FontSizeOutlined,
   CodeOutlined,
   VideoCameraOutlined,
   PictureOutlined,
@@ -58,6 +60,7 @@ const tools = [
   ['blank-line-remover', '空行去除器', '清理 Markdown 多余空行，自动规范化格式，支持快捷键与一键复制。', CompressOutlined],
   ['email-template-builder', '商单自荐邮件模板', '自定义商务合作邮件模板，快速生成符合个人风格的报价/沟通邮件。', MailOutlined],
   ['prompt-manager', '提示词管理', '保存常用提示词，按分类与标签整理，随时编辑和查找。', SnippetsOutlined],
+  ['word-counter', '字数统计', '实时统计文案总字数、汉字、英文单词、数字、标点和字节数。', FontSizeOutlined],
 ];
 const promptCategories = [
   { value: 'frontend', label: '前端网页', Icon: CodeOutlined },
@@ -848,6 +851,8 @@ function AppShell({ dark, setDark }) {
           </div>
         ) : name === 'prompt-manager' ? (
           <Prompts onAccountChange={setAccountAction} />
+        ) : name === 'word-counter' ? (
+          <WordCounter />
         ) : (
           <ToolPage name={name} toggleTheme={() => setDark(!dark)} />
         )}

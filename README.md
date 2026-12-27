@@ -1,6 +1,6 @@
 # 阿超自媒体工具台
 
-React + Ant Design + Vite，包含空行去除器、商单自荐邮件模板和提示词管理。
+React + Ant Design + Vite，包含空行去除器、商单自荐邮件模板、提示词管理和字数统计。
 
 ## 开发
 
@@ -17,10 +17,15 @@ React + Ant Design + Vite，包含空行去除器、商单自荐邮件模板和�
 
 执行 `npm run build`，产物位于 `dist/`。`npm run preview` 可预览构建结果。请通过服务器访问，不再支持双击源 HTML。
 
+## 字数统计
+
+在 `tools/word-counter.html` 输入或粘贴文案即可实时统计，无需登录。文案只在浏览器内处理。总字数忽略空白，汉字和标点逐个计数，连续英文字母或数字各算一个字。字节数包含空白，GBK 按 ASCII 1 字节、其他字符 2 字节估算。运行 `npm test` 验证统计规则。
+
 ## 结构
 
 - `src/main.jsx`：应用入口、首页、主题及提示词管理。
 - `src/ToolPage.jsx`：React 状态与 Ant Design 控件驱动的邮件模板和空行去除器。
+- `src/WordCounter.jsx` 和 `src/lib/countText.js`：字数统计页面和计算逻辑。
 - `src/BlankLineMarkup.jsx` 和 `src/EmailTemplateMarkup.jsx`：两个工具页的文案和页面结构，由 React 直接渲染。
 - `src/optimize.js`：保留原有 Markdown 算法。
 - `src/style.css`：共享样式，Tailwind 在本地构建。

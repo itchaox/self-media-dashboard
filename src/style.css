@@ -1,7 +1,10 @@
 @import './legacy/blank-line-remover.css';
 @import './legacy/email-template-builder.css';
 @tailwind utilities;
-body{margin:0;background:#f7f9fc;color:#172033;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif}.dark body{background:#101827;color:#e5e7eb}a{color:inherit;text-decoration:none}.app-header{padding:28px max(24px,calc((100vw - 1200px)/2));display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #8899aa22}.app-header>a{font-size:24px;font-weight:600}.app-main{max-width:1200px;margin:auto;padding:36px 24px}.tool-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}.tool-icon{font-size:28px;color:#059669}.tool-grid p,.page-title p{color:#7c8ba1;line-height:1.7}.page-title{display:flex;align-items:center;justify-content:space-between;margin-bottom:24px}.filters{display:flex;gap:12px;margin-bottom:24px}.filters>.ant-select{min-width:180px}.prompt-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px 20px}.hidden{display:none!important}.legacy input,.legacy textarea{box-sizing:border-box;width:100%;padding:12px;border:1px solid #d9dfe8;border-radius:10px;background:transparent;color:inherit}.legacy .topbar{display:none}.legacy label{display:block}.legacy .space-y-6>*+*{margin-top:24px}.legacy .space-y-3>*+*{margin-top:12px}.legacy .flex{display:flex;gap:12px}.legacy .justify-between{justify-content:space-between}.legacy .rounded-2xl{padding:24px;border:1px solid #d9dfe8;border-radius:16px;margin-bottom:20px}.legacy h2{font-size:20px}.legacy .text-xs{font-size:12px}.legacy .mb-2{margin-bottom:8px}.legacy .mt-3{margin-top:12px}@media(max-width:700px){.tool-grid,.prompt-grid{grid-template-columns:1fr}.page-title{align-items:flex-start;gap:12px}.filters{flex-direction:column}}
+body{margin:0;background:#f7f9fc;color:#172033;font-family:-apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif}.dark body{background:#101827;color:#e5e7eb}a{color:inherit;text-decoration:none}.app-header{padding:28px max(24px,calc((100vw - 1200px)/2));display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #8899aa22}.app-header>a{font-size:24px;font-weight:600}.app-main{max-width:1200px;margin:auto;padding:36px 24px}
+.tool-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px}
+@media(max-width:1180px){.tool-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.tool-icon{font-size:28px;color:#059669}.tool-grid p,.page-title p{color:#7c8ba1;line-height:1.7}.page-title{display:flex;align-items:center;justify-content:space-between;margin-bottom:24px}.filters{display:flex;gap:12px;margin-bottom:24px}.filters>.ant-select{min-width:180px}.prompt-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px 20px}.hidden{display:none!important}.legacy input,.legacy textarea{box-sizing:border-box;width:100%;padding:12px;border:1px solid #d9dfe8;border-radius:10px;background:transparent;color:inherit}.legacy .topbar{display:none}.legacy label{display:block}.legacy .space-y-6>*+*{margin-top:24px}.legacy .space-y-3>*+*{margin-top:12px}.legacy .flex{display:flex;gap:12px}.legacy .justify-between{justify-content:space-between}.legacy .rounded-2xl{padding:24px;border:1px solid #d9dfe8;border-radius:16px;margin-bottom:20px}.legacy h2{font-size:20px}.legacy .text-xs{font-size:12px}.legacy .mb-2{margin-bottom:8px}.legacy .mt-3{margin-top:12px}@media(max-width:700px){.tool-grid,.prompt-grid{grid-template-columns:1fr}.page-title{align-items:flex-start;gap:12px}.filters{flex-direction:column}}
 
 .tool-grid .ant-card{height:100%}
 /* 空行去除器：左右文本区约为原来的两倍高度。 */
@@ -17,9 +20,11 @@ body{margin:0;background:#f7f9fc;color:#172033;font-family:-apple-system,BlinkMa
 .tool-grid .tool-icon-blank-line-remover{color:#7c3aed;background:#f1eaff}
 .tool-grid .tool-icon-email-template-builder{color:#0284c7;background:#e2f3ff}
 .tool-grid .tool-icon-prompt-manager{color:#059669;background:#ddf7eb}
+.tool-grid .tool-icon-word-counter{color:#c25c08;background:#fff0d9}
 .dark .tool-grid .tool-icon-blank-line-remover{background:#35245c;color:#c4b5fd}
 .dark .tool-grid .tool-icon-email-template-builder{background:#173d57;color:#7dd3fc}
 .dark .tool-grid .tool-icon-prompt-manager{background:#184839;color:#6ee7b7}
+.dark .tool-grid .tool-icon-word-counter{background:#503018;color:#fdba74}
 
 .tool-grid .tool-heading{display:flex;align-items:center;gap:16px;margin-bottom:16px}
 .tool-grid .tool-heading h3{margin:0}

@@ -9,6 +9,7 @@ export default defineConfig(({ command, isPreview }) => ({
         'tools/blank-line-remover.html',
         'tools/email-template-builder.html',
         'tools/prompt-manager.html',
+        'tools/word-counter.html',
       ],
     },
   },
